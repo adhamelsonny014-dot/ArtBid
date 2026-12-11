@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+/* Design tokens from the spec (§8). Member 4 owns and extends the design system. */
+@theme {
+  --color-ink: #0e0e10;
+  --color-panel: #17171a;
+  --color-line: #2a2a2e;
+  --color-paper: #f3efe6;
+  --color-muted: #a19d94;
+  --color-gold: #d4a64a;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Playfair Display", ui-serif, Georgia, serif;
+}
+
+body {
+  @apply bg-ink text-paper font-sans antialiased;
+}
+
+@utility input {
+  @apply w-full rounded-lg border border-line bg-panel px-3 py-2 text-paper placeholder:text-muted/60 outline-none focus:border-gold focus:ring-1 focus:ring-gold;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-gold {
+  @apply btn bg-gold text-ink hover:brightness-110;
+}
+@utility btn-ghost {
+  @apply btn border border-line text-paper hover:border-gold hover:text-gold;
+}
+@utility label {
+  @apply mb-1 block text-sm text-muted;
+}
