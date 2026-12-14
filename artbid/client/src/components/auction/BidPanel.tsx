@@ -214,7 +214,7 @@ export function BidPanel({ artwork, onPatch }: Props) {
             </motion.p>
           </div>
           <p className="mt-1 text-sm text-muted">
-            {artwork.bidCount} {artwork.bidCount === 1 ? "bid" : "bids"}
+            {artwork.bidCount} {artwork.bidCount === 1 ? "bid" : "bids"} · {artwork.views} views
             {status === "live" && <> · min. increment {formatEGP(artwork.minIncrement)}</>}
             {status === "sold" && artwork.highestBidder && <> · won by {artwork.highestBidder._id === user?.id ? "you" : artwork.highestBidder.name}</>}
           </p>
