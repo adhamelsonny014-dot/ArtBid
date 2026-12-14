@@ -29,7 +29,57 @@ export interface TickResult {
   unsold: string[];
 }
 
-/** Upcoming → live. */
+/** Opens ONE auction if it is still due. Returns false when another tick/server already did it. */
+async function openOne(_id: unknown, now: Date): Promise<boolean> {
+  const artwork = await Artwork.findOneAndUpdate(
+    { _id, status: "upcoming", auctionStart: { $lte: now } }, // condition re-checked atomically
+    { $set: { status: "live" } },
+    { returnDocument: "after", projection: { title: 1, auctionEnd: 1 } },
+  ).lean();
+  if (!artwork) return false;
+  emitAuctionStarted(artwork);
+  return true;
+}
+
+/** Closes ONE auction if it is still due. Returns "sold" / "unsold", or null when nothing changed. */
+async function closeOne(_id: unknown, now: Date): Promise<"sold" | "unsold" | null> {
+  const stillDue = { _id, status: "live" as const, auctionEnd: { $lte: now } };
+  const projection = { title: 1, artist: 1, currentBid: 1, highestBidder: 1, auctionEnd: 1 };
+
+  // Two conditional updates instead of one: "has a highest bidder → sold", otherwise "no bidder → unsold".
+  // Each one re-checks status + auctionEnd, so a bid that slipped in just before (or extended the auction)
+  // is always respected, and only ONE of the two can ever match.
+  let artwork = await Artwork.findOneAndUpdate(
+    { ...stillDue, highestBidder: { $ne: null } },
+    { $set: { status: "sold" } },
+    { returnDocument: "after", projection },
+  ).lean();
+  if (!artwork) {
+    artwork = await Artwork.findOneAndUpdate(
+      { ...stillDue, highestBidder: null },
+      { $set: { status: "unsold" } },
+      { returnDocument: "after", projection },
+    ).lean();
+  }
+  if (!artwork) return null; // already closed by another tick, or extended by a last-second bid
+
+  // Only the caller whose update matched gets here, so the winner is notified exactly once.
+  const winnerId = artwork.highestBidder ? String(artwork.highestBidder) : null;
+  const winner = winnerId ? await User.findById(winnerId).select("name").lean() : null;
+  emitAuctionEnded({
+    artworkId: String(artwork._id),
+    title: artwork.title,
+    status: winnerId ? "sold" : "unsold",
+    finalPrice: artwork.currentBid,
+    winnerId,
+    winnerName: winner?.name ?? null,
+    artistId: String(artwork.artist),
+    endedAt: new Date(artwork.auctionEnd).toISOString(),
+  });
+  return winnerId ? "sold" : "unsold";
+}
+
+/** Upcoming → live, for every auction whose start time has been reached. */
 export async function openAuctions(now: Date): Promise<string[]> {
   const due = await Artwork.find({ status: "upcoming", auctionStart: { $lte: now } })
     .select("_id")
@@ -37,19 +87,16 @@ export async function openAuctions(now: Date): Promise<string[]> {
     .lean();
   const opened: string[] = [];
   for (const { _id } of due) {
-    const artwork = await Artwork.findOneAndUpdate(
-      { _id, status: "upcoming", auctionStart: { $lte: now } }, // condition re-checked atomically
-      { $set: { status: "live" } },
-      { returnDocument: "after", projection: { title: 1, auctionEnd: 1 } },
-    ).lean();
-    if (!artwork) continue; // someone else already opened it
-    opened.push(String(artwork._id));
-    emitAuctionStarted(artwork);
+    try {
+      if (await openOne(_id, now)) opened.push(String(_id));
+    } catch (err) {
+      console.error(`[scheduler] could not open ${_id}:`, (err as Error).message); // keep going with the others
+    }
   }
   return opened;
 }
 
-/** Live → sold / unsold. */
+/** Live → sold / unsold, for every auction whose end time has been reached. */
 export async function closeAuctions(now: Date): Promise<{ sold: string[]; unsold: string[] }> {
   // Uses the { status: 1, auctionEnd: 1 } index.
   const due = await Artwork.find({ status: "live", auctionEnd: { $lte: now } })
@@ -58,42 +105,14 @@ export async function closeAuctions(now: Date): Promise<{ sold: string[]; unsold
     .lean();
   const sold: string[] = [];
   const unsold: string[] = [];
-
   for (const { _id } of due) {
-    const stillDue = { _id, status: "live" as const, auctionEnd: { $lte: now } };
-    const projection = { title: 1, artist: 1, currentBid: 1, highestBidder: 1, auctionEnd: 1 };
-
-    // Two conditional updates instead of one: "has a highest bidder → sold", otherwise "no bidder → unsold".
-    // Each one re-checks status + auctionEnd, so a bid that slipped in just before (or extended the auction)
-    // is always respected, and only ONE of the two can ever match.
-    let artwork = await Artwork.findOneAndUpdate(
-      { ...stillDue, highestBidder: { $ne: null } },
-      { $set: { status: "sold" } },
-      { returnDocument: "after", projection },
-    ).lean();
-    if (!artwork) {
-      artwork = await Artwork.findOneAndUpdate(
-        { ...stillDue, highestBidder: null },
-        { $set: { status: "unsold" } },
-        { returnDocument: "after", projection },
-      ).lean();
+    try {
+      const result = await closeOne(_id, now);
+      if (result === "sold") sold.push(String(_id));
+      if (result === "unsold") unsold.push(String(_id));
+    } catch (err) {
+      console.error(`[scheduler] could not close ${_id}:`, (err as Error).message); // retried next tick if still live
     }
-    if (!artwork) continue; // already closed by another tick, or extended by a last-second bid
-
-    const winnerId = artwork.highestBidder ? String(artwork.highestBidder) : null;
-    const winner = winnerId ? await User.findById(winnerId).select("name").lean() : null;
-    (winnerId ? sold : unsold).push(String(artwork._id));
-
-    emitAuctionEnded({
-      artworkId: String(artwork._id),
-      title: artwork.title,
-      status: winnerId ? "sold" : "unsold",
-      finalPrice: artwork.currentBid,
-      winnerId,
-      winnerName: winner?.name ?? null,
-      artistId: String(artwork.artist),
-      endedAt: new Date(artwork.auctionEnd).toISOString(),
-    });
   }
   return { sold, unsold };
 }

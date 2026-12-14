@@ -24,7 +24,7 @@ let http: HttpServer;
 let baseUrl: string;
 const sockets: Socket[] = [];
 
-type U = { _id: mongoose.Types.ObjectId; name: string; role: string };
+type U = { _id: import("mongoose").Types.ObjectId; name: string; role: string };
 let artist: U, otherArtist: U, admin: U, b1: U, b2: U, b3: U;
 let pngImage: Buffer, jpegImage: Buffer, webpImage: Buffer;
 
@@ -112,7 +112,7 @@ before(async () => {
   jpegImage = await sharp(pngImage).jpeg().toBuffer();
   webpImage = await sharp(pngImage).webp().toBuffer();
 
-  const mk = (name: string, role: string) => User.create({ name, email: `${name.replace(/\s/g, "").toLowerCase()}@t.com`, passwordHash: "x", role });
+  const mk = (name: string, role: "admin" | "artist" | "buyer") => User.create({ name, email: `${name.replace(/\s/g, "").toLowerCase()}@t.com`, passwordHash: "x", role });
   [artist, otherArtist, admin, b1, b2, b3] = (await Promise.all([
     mk("Laila Artist", "artist"),
     mk("Omar Artist", "artist"),
@@ -270,6 +270,18 @@ describe("viewers:count", () => {
     const again = await connect(b1);
     again.emit("join:artwork", id);
     await viewersOf(a, id, 2);
+  });
+
+  it("viewers:get answers the current count (for components that mount after the join)", async () => {
+    const art = await makeArtwork();
+    const id = String(art._id);
+    const a = await connect();
+    const b = await connect(b2);
+    a.emit("join:artwork", id);
+    b.emit("join:artwork", id);
+    await viewersOf(a, id, 2);
+    const reply = await new Promise<{ artworkId: string; count: number }>((resolve) => a.emit("viewers:get", id, resolve));
+    assert.deepEqual(reply, { artworkId: id, count: 2 });
   });
 
   it("ignores invalid room ids", async () => {

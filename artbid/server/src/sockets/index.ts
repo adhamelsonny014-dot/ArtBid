@@ -21,8 +21,13 @@ export function initSocket(httpServer: HttpServer) {
   // Anonymous visitors are still allowed (they can watch auctions), they just don't get a personal room.
   // When the user logs in or out, the client reconnects so this runs again with the new cookie.
   io.use(async (socket, next) => {
-    const user = await userFromCookieHeader(socket.handshake.headers.cookie);
-    if (user) socket.data.userId = user.id;
+    try {
+      const user = await userFromCookieHeader(socket.handshake.headers.cookie);
+      if (user) socket.data.userId = user.id;
+    } catch (err) {
+      // e.g. database briefly unreachable: connect as anonymous rather than hanging the handshake
+      console.error("Socket auth failed, connecting as anonymous:", (err as Error).message);
+    }
     next();
   });
 
@@ -42,6 +47,11 @@ export function initSocket(httpServer: HttpServer) {
       emitViewerCount(id);
     });
     socket.on("join:gallery", () => socket.join(rooms.gallery));
+    // Lets a component that mounts after the join ask for the current number (Socket.io acknowledgement).
+    socket.on("viewers:get", (id: unknown, ack: unknown) => {
+      if (typeof ack !== "function" || typeof id !== "string" || !mongoose.isValidObjectId(id)) return;
+      ack({ artworkId: id, count: countViewers(id) });
+    });
 
     // "disconnecting" still knows the rooms; once the socket is really gone, recount those artwork rooms.
     socket.on("disconnecting", () => {
