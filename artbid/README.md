@@ -28,6 +28,15 @@ To seed with real artwork, drop .jpg/.png/.webp files in `server/src/seed/images
 - Change stream on `artworks`: emits `artwork:imageUpdated` and `artwork:updated` so edits made in Compass show live
 - Pages: `/upload` and `/artworks/:id` (image with crossfade + zoom, owner tools)
 
+## Done so far (Member 3: Live Auctions + Dashboard)
+
+- Socket.io: `user:<id>` room from the verified JWT cookie, `viewers:count`, `bid:new` / `bid:outbid` / `gallery:priceUpdate` (via `emitBidPlaced`), `auction:started` / `auction:ended`
+- `auctionScheduler` (node-cron, every 30 s): upcoming → live → sold / unsold with conditional updates
+- `/api/users/me/{profile,watchlist,won,bids,artworks,avatar}` and `/api/users/:id/avatar` (avatar stored as BinData)
+- Artwork page bidding section, `useCountdown`, global toasts, `/dashboard`
+- Tests: `npm test -w server` (isolated in-memory DB). Local demo without the team DB: `npm run e2e -w server` + `npm run dev -w client`
+- Details and integration contract: `../PART3_DOCUMENTATION.md`
+
 ## Notes for teammates
 
 - **Member 2:** `server/src/middleware/auth.ts` is a stub where every request acts as the admin. Replace the body of `attachUser` with JWT cookie verification and keep the `req.user = { id, role, name }` shape. `bcryptjs` is installed (the seed uses it). Add the bid routes under `/:id/bids` in `routes/artworks.ts`, and have `bidService` return the updated artwork and the previous highest bidder so Member 3 can emit the socket events.
