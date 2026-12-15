@@ -10,9 +10,12 @@ import {
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { uploadImage } from "../middleware/upload.js";
 
+import { listArtworks } from "../controllers/galleryController.js";
+
 export const artworkRouter = Router();
 
-// Member 4: GET "/" (gallery list, always .select("-image.data")). Member 2: "/:id/bids".
+// Member 2 adds "/:id/bids".
+artworkRouter.get("/", listArtworks);
 artworkRouter.post("/", requireRole("artist", "admin"), ...uploadImage(true), createArtwork);
 artworkRouter.get("/:id", getArtwork);
 artworkRouter.patch("/:id", requireAuth, updateArtwork);

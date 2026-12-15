@@ -1,29 +1,27 @@
+import { lazy, Suspense } from "react";
 import { Link, Route, Routes } from "react-router-dom";
-import { ConnectionDot } from "./components/ConnectionDot";
+import { SiteLayout } from "./components/SiteLayout";
 import { ArtworkPage } from "./pages/ArtworkPage";
+import { GalleryPage } from "./pages/GalleryPage";
+import { HomePage } from "./pages/HomePage";
 import { UploadPage } from "./pages/UploadPage";
 
+const AdminPage = lazy(() => import("./pages/AdminPage").then(({ AdminPage }) => ({ default: AdminPage })));
+
 export function App() {
-  return (
-    <>
-      {/* Member 4 replaces this header with the full Navbar (keep <ConnectionDot />). */}
-      <header className="sticky top-0 z-40 border-b border-line bg-ink/80 backdrop-blur">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4">
-          <Link to="/" className="font-display text-2xl">
-            Art<span className="text-gold">Bid</span>
-          </Link>
-          <div className="flex items-center gap-6 text-sm">
-            <Link to="/upload" className="hover:text-gold">Upload</Link>
-            <ConnectionDot />
-          </div>
-        </nav>
-      </header>
-      <Routes>
-        <Route path="/upload" element={<UploadPage />} />
-        <Route path="/artworks/:id" element={<ArtworkPage />} />
-        {/* Member 4: Home, Gallery, Admin, 404. Member 3: Dashboard. Member 2: Login, Register. */}
-        <Route path="*" element={<p className="p-10 text-center text-muted">Gallery coming soon.</p>} />
-      </Routes>
-    </>
-  );
+  return <SiteLayout>
+    <Routes>
+      <Route path="/" element={<HomePage />} />
+      <Route path="/gallery" element={<GalleryPage />} />
+      <Route path="/admin" element={<Suspense fallback={<p role="status" className="page-width py-12">Loading reports…</p>}><AdminPage /></Suspense>} />
+      <Route path="/upload" element={<UploadPage />} />
+      <Route path="/artworks/:id" element={<ArtworkPage />} />
+      {/* Add the team's Login, Register and Dashboard routes before the fallback. */}
+      <Route path="*" element={<main className="page-width py-24 text-center">
+        <h1 className="font-display text-4xl">Page not found</h1>
+        <p className="mt-3 text-muted">The page you requested could not be found.</p>
+        <Link to="/gallery" className="btn-gold mt-6">Back to gallery</Link>
+      </main>} />
+    </Routes>
+  </SiteLayout>;
 }
