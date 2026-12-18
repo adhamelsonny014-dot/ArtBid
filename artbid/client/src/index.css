@@ -16,6 +16,53 @@ body {
   @apply bg-ink text-paper font-sans antialiased;
 }
 
+/* Custom scrollbars: a slim gold thumb floating on the dark gallery background, everywhere on the site. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-ink);
+}
+::-webkit-scrollbar-thumb {
+  /* The transparent border + padding-box clip makes the thumb look inset from the edges. */
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #e2b95f, var(--color-gold) 45%, #a9802f) padding-box;
+}
+::-webkit-scrollbar-thumb:horizontal {
+  background: linear-gradient(90deg, #e2b95f, var(--color-gold) 45%, #a9802f) padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #ecc674 padding-box;
+}
+::-webkit-scrollbar-thumb:active {
+  background: #f3d58f padding-box;
+}
+::-webkit-scrollbar-corner,
+::-webkit-scrollbar-button {
+  display: none;
+  background: transparent;
+}
+/* Scrollable panels inside the page (carousel, bid history, lists) get a rounded track on the panel colour. */
+* ::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-line) 55%, transparent);
+}
+html::-webkit-scrollbar-track {
+  border-radius: 0;
+  background: var(--color-ink);
+  box-shadow: inset 1px 0 0 var(--color-line);
+}
+
+/* Firefox has no ::-webkit-scrollbar: it gets the closest standard version (thin, gold on dark). */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-gold) transparent;
+  }
+}
+
 @utility input {
   @apply w-full rounded-lg border border-line bg-panel px-3 py-2 text-paper placeholder:text-muted/60 outline-none focus:border-gold focus:ring-1 focus:ring-gold;
 }
