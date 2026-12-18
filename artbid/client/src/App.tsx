@@ -1,44 +1,52 @@
+import { lazy, Suspense } from "react";
 import { Link, Route, Routes } from "react-router-dom";
-import { ConnectionDot } from "./components/ConnectionDot";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { RequireAuth } from "./components/RequireAuth";
+import { SiteLayout } from "./components/SiteLayout";
 import { ArtworkPage } from "./pages/ArtworkPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { GalleryPage } from "./pages/GalleryPage";
+import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { UploadPage } from "./pages/UploadPage";
 
+const AdminPage = lazy(() => import("./pages/AdminPage").then(({ AdminPage }) => ({ default: AdminPage })));
+
 export function App() {
   return (
-    <>
-      {/* Member 4 replaces this header with the full Navbar (keep <ConnectionDot />). */}
-      <header className="sticky top-0 z-40 border-b border-line bg-ink/80 backdrop-blur">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4">
-          <Link to="/" className="font-display text-2xl">
-            Art<span className="text-gold">Bid</span>
-          </Link>
-          <div className="flex items-center gap-6 text-sm">
-            <Link to="/upload" className="hover:text-gold">Upload</Link>
-            <Link to="/dashboard" className="hover:text-gold">Dashboard</Link>
-            <ConnectionDot />
-          </div>
-        </nav>
-      </header>
+    <SiteLayout>
       <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/gallery" element={<GalleryPage />} />
+        <Route path="/artworks/:id" element={<ArtworkPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        {/* Member 2 route guards: logged-out visitors are sent to /login, wrong roles see a "no access" page. */}
+        {/* Route guards: logged-out visitors go to /login, wrong roles see a "no access" page. */}
         <Route element={<RequireAuth roles={["artist", "admin"]} />}>
           <Route path="/upload" element={<UploadPage />} />
         </Route>
-        <Route path="/artworks/:id" element={<ArtworkPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/dashboard" element={<DashboardPage />} />
         </Route>
-        {/* Member 4: Home, Gallery, Admin (wrap in <RequireAuth roles={["admin"]} />), 404. */}
-        <Route path="*" element={<p className="p-10 text-center text-muted">Gallery coming soon.</p>} />
+        <Route element={<RequireAuth roles={["admin"]} />}>
+          <Route
+            path="/admin"
+            element={<Suspense fallback={<p role="status" className="page-width py-12">Loading reports…</p>}><AdminPage /></Suspense>}
+          />
+        </Route>
+        <Route
+          path="*"
+          element={
+            <main className="page-width py-24 text-center">
+              <h1 className="font-display text-4xl">Page not found</h1>
+              <p className="mt-3 text-muted">The page you requested could not be found.</p>
+              <Link to="/gallery" className="btn-gold mt-6">Back to gallery</Link>
+            </main>
+          }
+        />
       </Routes>
       <NotificationCenter />
-    </>
+    </SiteLayout>
   );
 }
