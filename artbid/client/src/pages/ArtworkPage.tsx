@@ -1,12 +1,11 @@
 import { motion } from "framer-motion";
-import { Eye } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { errorMessage, getArtwork, type Artwork, type ImageInfo } from "../api/client";
 import { ArtworkImage } from "../components/ArtworkImage";
+import { BidPanel } from "../components/auction/BidPanel";
 import { OwnerPanel } from "../components/OwnerPanel";
 import { useArtworkRoom, useSocketEvent } from "../hooks/useSocket";
-import { formatEGP } from "../utils/format";
 
 // The server sends these as raw ObjectIds in live updates; the page keeps the populated {name} versions.
 const POPULATED = new Set(["artist", "highestBidder"]);
@@ -85,14 +84,8 @@ export function ArtworkPage() {
           </ul>
         )}
 
-        {/* Member 3: replace this block with the live bid box, countdown, gold flash, bid history and outbid banner. */}
-        <div className="rounded-2xl border border-line bg-panel p-5">
-          <p className="text-sm text-muted">{artwork.bidCount ? "Current bid" : "Starting price"}</p>
-          <p className="font-display text-4xl text-gold">{formatEGP(artwork.currentBid)}</p>
-          <p className="mt-2 flex items-center gap-2 text-sm text-muted">
-            {artwork.bidCount} bids · <Eye size={14} /> {artwork.views} views
-          </p>
-        </div>
+        {/* Member 3: live bidding section (current bid + gold flash, countdown, watchers, bid box, history, banners). */}
+        <BidPanel artwork={artwork} onPatch={(patch) => setArtwork((a) => a && { ...a, ...patch })} />
 
         {artwork.canEdit && (
           <OwnerPanel

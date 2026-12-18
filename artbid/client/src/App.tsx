@@ -1,6 +1,8 @@
 import { Link, Route, Routes } from "react-router-dom";
 import { ConnectionDot } from "./components/ConnectionDot";
+import { NotificationCenter } from "./components/NotificationCenter";
 import { ArtworkPage } from "./pages/ArtworkPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { UploadPage } from "./pages/UploadPage";
 
 export function App() {
@@ -14,6 +16,7 @@ export function App() {
           </Link>
           <div className="flex items-center gap-6 text-sm">
             <Link to="/upload" className="hover:text-gold">Upload</Link>
+            <Link to="/dashboard" className="hover:text-gold">Dashboard</Link>
             <ConnectionDot />
           </div>
         </nav>
@@ -21,9 +24,11 @@ export function App() {
       <Routes>
         <Route path="/upload" element={<UploadPage />} />
         <Route path="/artworks/:id" element={<ArtworkPage />} />
-        {/* Member 4: Home, Gallery, Admin, 404. Member 3: Dashboard. Member 2: Login, Register. */}
+        <Route path="/dashboard" element={<DashboardPage />} />
+        {/* Member 4: Home, Gallery, Admin, 404. Member 2: Login, Register. */}
         <Route path="*" element={<p className="p-10 text-center text-muted">Gallery coming soon.</p>} />
       </Routes>
+      <NotificationCenter />
     </>
   );
 }
