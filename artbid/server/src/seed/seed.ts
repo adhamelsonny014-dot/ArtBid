@@ -56,6 +56,40 @@ const TITLES = [
   "Velvet Storm", "City of a Thousand Minarets", "Saffron Dreams", "Blue Hour Study", "Untitled No. 7",
 ];
 
+/** One catalogue entry in images/manifest.json (written by the art collection script). */
+interface CatalogueEntry {
+  file: string;
+  title: string;
+  artist: string;
+  year: string;
+  medium: string;
+  category: (typeof CATEGORIES)[number];
+  heldAt: string;
+  credit: string;
+}
+
+async function loadCatalogue(): Promise<(CatalogueEntry & SeedImage)[]> {
+  const raw = await readFile(IMAGES_DIR + "manifest.json", "utf8").catch(() => null);
+  if (!raw) return [];
+  const entries: CatalogueEntry[] = JSON.parse(raw);
+  const out = [];
+  for (const e of entries) {
+    const data = await readFile(IMAGES_DIR + e.file);
+    const contentType = detectImageType(data);
+    if (contentType) out.push({ ...e, data, contentType });
+  }
+  return out;
+}
+
+const era = (year: string) => {
+  const y = Number(year.match(/\d{4}/)?.[0]);
+  if (!y) return "classic";
+  const c = Math.floor((y - 1) / 100) + 1;
+  return `${c}${c === 21 ? "st" : c === 22 ? "nd" : c === 23 ? "rd" : "th"}-century`;
+};
+const emailFor = (name: string) =>
+  `${name.normalize("NFKD").replace(/[^\w\s]/g, "").trim().toLowerCase().replace(/\s+/g, ".")}@artists.artbid.com`;
+
 async function main() {
   await connectDB();
   await Promise.all([User.deleteMany({}), Artwork.deleteMany({}), Bid.deleteMany({})]);
@@ -73,29 +107,66 @@ async function main() {
   const artists = rest.slice(0, 3);
   const buyers = rest.slice(3);
 
-  const images = await loadImages();
-  console.log(images.length ? `Using ${images.length} images from seed/images` : "No seed images found, generating abstract ones");
+  // The lots to auction: the real artworks from images/manifest.json, or (without one) generated abstract pieces.
+  type Lot = { title: string; description: string; artist: mongoose.Types.ObjectId; category: (typeof CATEGORIES)[number]; tags: string[]; image: SeedImage; famous: boolean };
+  const lots: Lot[] = [];
+  const catalogue = await loadCatalogue();
+  if (catalogue.length) {
+    // Every painter gets an artist account, so listings read "by Vincent van Gogh".
+    const names = [...new Set(catalogue.map((c) => c.artist))];
+    const painters = await User.insertMany(names.map((n) => mkUser(n, emailFor(n), "artist")));
+    const painterId = new Map(names.map((n, i) => [n, painters[i]._id]));
+    for (const c of catalogue) {
+      lots.push({
+        title: c.title,
+        description: `${c.medium}, ${c.year}. The original is held at ${c.heldAt}; this lot is a museum-quality fine-art reproduction. Image: ${c.credit}.`,
+        artist: painterId.get(c.artist)!,
+        category: c.category,
+        tags: [c.artist.normalize("NFKD").replace(/[^\w\s]/g, "").trim().toLowerCase().replace(/\s+/g, "-"), era(c.year), c.category === "painting" ? "old-master" : c.category],
+        image: c,
+        famous: true,
+      });
+    }
+    console.log(`Using ${catalogue.length} catalogued artworks by ${names.length} artists from seed/images/manifest.json`);
+  } else {
+    const images = await loadImages();
+    console.log(images.length ? `Using ${images.length} images from seed/images` : "No seed images found, generating abstract ones");
+    for (const [i, title] of TITLES.entries()) {
+      lots.push({
+        title,
+        description: `An original ${CATEGORIES[i % 5]} piece. ${title} explores light, colour and memory.`,
+        artist: artists[i % 3]._id,
+        category: CATEGORIES[i % CATEGORIES.length],
+        tags: [pick(["modern", "classic", "minimal", "bold"]), pick(["warm", "cool", "vivid", "muted"]), "original"],
+        image: images.length ? images[i % images.length] : await generateImage(),
+        famous: false,
+      });
+    }
+  }
 
   const now = Date.now();
-  // index → [status, start, end]
-  const liveEnds = [5 * MIN, 30 * MIN, 2 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 3 * DAY];
-  const plan = TITLES.map((_, i): ["live" | "upcoming" | "sold" | "unsold", number, number] => {
-    if (i < 8) return ["live", now - between(1, 13) * DAY, now + liveEnds[i]];
-    if (i < 11) {
+  // Status mix for any number of lots: ~55% live, ~15% upcoming, ~25% sold, the rest unsold.
+  const liveEnds = [5 * MIN, 30 * MIN, 2 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 3 * DAY, 5 * DAY, 7 * DAY];
+  const n = lots.length;
+  const nLive = Math.round(n * 0.55), nUpcoming = Math.round(n * 0.15), nUnsold = Math.max(1, Math.round(n * 0.05));
+  const plan = lots.map((_, i): ["live" | "upcoming" | "sold" | "unsold", number, number] => {
+    if (i < nLive) return ["live", now - between(1, 13) * DAY, now + liveEnds[i % liveEnds.length] + between(0, 1) * HOUR * (i >= liveEnds.length ? 1 : 0)];
+    if (i < nLive + nUpcoming) {
       const start = now + between(2, 48) * HOUR;
-      return ["upcoming", start, start + 3 * DAY];
+      return ["upcoming", start, start + between(3, 7) * DAY];
     }
     const end = now - between(1, 6) * DAY;
-    return [i === 14 ? "unsold" : "sold", end - between(5, 8) * DAY, end];
+    return [i >= n - nUnsold ? "unsold" : "sold", end - between(5, 8) * DAY, end];
   });
 
   const artworkDocs = [];
   const bidDocs = [];
-  for (const [i, title] of TITLES.entries()) {
+  for (const [i, lot] of lots.entries()) {
     const [status, start, end] = plan[i];
-    const image = images.length ? images[i % images.length] : await generateImage();
-    const startingPrice = Math.round(between(5, 60)) * 100;
-    const minIncrement = pick([50, 100, 200]);
+    const { image } = lot;
+    // Famous works open at 20,000–400,000 EGP with a ~2% step; generated pieces at 500–6,000 EGP.
+    const startingPrice = lot.famous ? Math.round(between(20, 400)) * 1000 : Math.round(between(5, 60)) * 100;
+    const minIncrement = lot.famous ? Math.max(500, Math.round((startingPrice * 0.02) / 500) * 500) : pick([50, 100, 200]);
     const _id = new mongoose.Types.ObjectId();
 
     // Realistic bid history: increasing amounts spread between auction start and now/end (always inside the last 14 days).
@@ -106,7 +177,7 @@ async function main() {
       let amount = startingPrice;
       let last: (typeof buyers)[number] | undefined;
       for (let b = 0; b < count; b++) {
-        amount += minIncrement + Math.floor(between(0, 5)) * 50;
+        amount += minIncrement + Math.floor(between(0, 5)) * (lot.famous ? minIncrement / 2 : 50);
         let bidder = pick(buyers);
         while (bidder === last) bidder = pick(buyers);
         last = bidder;
@@ -119,12 +190,12 @@ async function main() {
 
     artworkDocs.push({
       _id,
-      title,
-      description: `An original ${CATEGORIES[i % 5]} piece. ${title} explores light, colour and memory.`,
-      artist: artists[i % 3]._id,
-      category: CATEGORIES[i % CATEGORIES.length],
-      tags: [pick(["modern", "classic", "minimal", "bold"]), pick(["warm", "cool", "vivid", "muted"]), "original"],
-      image: { ...image, size: image.data.length, updatedAt: new Date(start) },
+      title: lot.title,
+      description: lot.description,
+      artist: lot.artist,
+      category: lot.category,
+      tags: lot.tags,
+      image: { data: image.data, contentType: image.contentType, size: image.data.length, updatedAt: new Date(start) },
       startingPrice,
       minIncrement,
       currentBid: top?.amount ?? startingPrice,
@@ -141,7 +212,7 @@ async function main() {
   await Artwork.insertMany(artworkDocs);
   await Bid.insertMany(bidDocs);
 
-  console.log(`Seeded ${1 + artists.length + buyers.length} users, ${artworkDocs.length} artworks, ${bidDocs.length} bids.`);
+  console.log(`Seeded ${await User.countDocuments()} users, ${artworkDocs.length} artworks, ${bidDocs.length} bids.`);
   console.log(`Admin: ${admin.email} / password123 (all accounts use password123)`);
   await mongoose.disconnect();
 }
