@@ -1,8 +1,11 @@
 import { Link, Route, Routes } from "react-router-dom";
 import { ConnectionDot } from "./components/ConnectionDot";
 import { NotificationCenter } from "./components/NotificationCenter";
+import { RequireAuth } from "./components/RequireAuth";
 import { ArtworkPage } from "./pages/ArtworkPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
 import { UploadPage } from "./pages/UploadPage";
 
 export function App() {
@@ -22,10 +25,17 @@ export function App() {
         </nav>
       </header>
       <Routes>
-        <Route path="/upload" element={<UploadPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        {/* Member 2 route guards: logged-out visitors are sent to /login, wrong roles see a "no access" page. */}
+        <Route element={<RequireAuth roles={["artist", "admin"]} />}>
+          <Route path="/upload" element={<UploadPage />} />
+        </Route>
         <Route path="/artworks/:id" element={<ArtworkPage />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        {/* Member 4: Home, Gallery, Admin, 404. Member 2: Login, Register. */}
+        <Route element={<RequireAuth />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+        </Route>
+        {/* Member 4: Home, Gallery, Admin (wrap in <RequireAuth roles={["admin"]} />), 404. */}
         <Route path="*" element={<p className="p-10 text-center text-muted">Gallery coming soon.</p>} />
       </Routes>
       <NotificationCenter />

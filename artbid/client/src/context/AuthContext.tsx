@@ -1,33 +1,56 @@
-import { createContext, useCallback, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 
 /**
- * INTEGRATION SHIM — Member 2 owns AuthContext (login/register/logout forms, route guards).
- * Member 2's auth was not in the repository yet, so Member 3 added this read-only version that only asks
- * the server who is logged in (GET /api/auth/me, JWT httpOnly cookie). It has no login logic of its own.
- * When Member 2's AuthContext lands, keep theirs and make sure `useAuth()` still returns
- * { user: { id, name, role } | null, loading, refresh }, which is all Member 3's code uses.
+ * Member 2: authentication state for the whole app. The JWT lives in an httpOnly cookie that JavaScript can't
+ * read, so the only way to know who is logged in is to ask the server (GET /api/auth/me).
+ *
+ * Contract used by the other members' code: useAuth() → { user: { id, name, role } | null, loading, refresh }.
+ * login / register / logout are additions; they never change that shape.
  */
+export type Role = "buyer" | "artist" | "admin";
+
 export interface AuthUser {
   id: string;
   name: string;
-  role: "buyer" | "artist" | "admin";
+  role: Role;
+  email?: string;
+}
+
+export interface RegisterInput {
+  name: string;
+  email: string;
+  password: string;
+  role: "buyer" | "artist";
 }
 
 export interface AuthState {
   user: AuthUser | null;
+  /** true until the first GET /api/auth/me answered (don't redirect to /login while this is true). */
   loading: boolean;
   refresh: () => Promise<void>;
+  /** Reject with an axios error whose response.data.message is already user-friendly (use errorMessage()). */
+  login: (email: string, password: string) => Promise<AuthUser>;
+  register: (input: RegisterInput) => Promise<AuthUser>;
+  logout: () => Promise<void>;
 }
 
-export const AuthContext = createContext<AuthState>({ user: null, loading: true, refresh: async () => {} });
+const unavailable = () => Promise.reject(new Error("AuthProvider is missing"));
+export const AuthContext = createContext<AuthState>({
+  user: null,
+  loading: true,
+  refresh: async () => {},
+  login: unavailable,
+  register: unavailable,
+  logout: unavailable,
+});
 
 /** Accepts { id } or { _id }, wrapped in { user } or not. */
 function normalise(data: any): AuthUser | null {
   const u = data?.user ?? data;
   const id = u?.id ?? u?._id;
   if (!id || !u?.role) return null;
-  return { id: String(id), name: String(u.name ?? ""), role: u.role };
+  return { id: String(id), name: String(u.name ?? ""), role: u.role, email: u.email };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -38,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       setUser(normalise((await api.get("/auth/me")).data));
     } catch {
-      setUser(null); // 401 (logged out) or auth not available yet
+      setUser(null); // 401: logged out
     } finally {
       setLoading(false);
     }
@@ -46,5 +69,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => void refresh(), [refresh]);
 
-  return <AuthContext.Provider value={{ user, loading, refresh }}>{children}</AuthContext.Provider>;
+  const startSession = useCallback(async (path: string, body: object) => {
+    const next = normalise((await api.post(path, body)).data);
+    if (!next) throw new Error("Unexpected response from the server");
+    setUser(next);
+    setLoading(false);
+    return next;
+  }, []);
+
+  const login = useCallback((email: string, password: string) => startSession("/auth/login", { email, password }), [startSession]);
+  const register = useCallback((input: RegisterInput) => startSession("/auth/register", input), [startSession]);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.post("/auth/logout");
+    } finally {
+      setUser(null); // even if the request failed, the UI must not keep showing a logged-in user
+    }
+  }, []);
+
+  const value = useMemo(() => ({ user, loading, refresh, login, register, logout }), [user, loading, refresh, login, register, logout]);
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
